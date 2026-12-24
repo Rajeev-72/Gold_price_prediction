@@ -1,0 +1,59 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from gold import data, forecast, model
+
+
+@pytest.fixture(scope="module")
+def prices():
+    """Synthetic data, for testing the code only."""
+    rng = np.random.default_rng(0)
+    r = rng.normal(0, 0.01, (900, 4))
+    gld = 0.6 * r[:, 2] + 0.2 * r[:, 3] + rng.normal(0, 0.003, 900)
+    returns = np.column_stack([gld, r])
+    return pd.DataFrame(
+        100 * np.cumprod(1 + returns, axis=0),
+        columns=data.COLUMNS,
+        index=pd.bdate_range("2020-01-01", periods=900, name="Date"),
+    )
+
+
+@pytest.fixture(scope="module")
+def result(prices):
+    return model.train(prices)
+
+
+def test_clean_rejects_missing_column(prices):
+    with pytest.raises(ValueError, match="Missing"):
+        data.clean(prices.drop(columns="SLV"))
+
+
+def test_clean_sorts_and_drops_bad_rows(prices):
+    messy = prices.iloc[::-1].copy()
+    messy.iloc[0, 0] = np.nan
+    cleaned = data.clean(messy.reset_index())
+    assert cleaned.index.is_monotonic_increasing and len(cleaned) == len(prices) - 1
+
+
+def test_holdout_is_after_training_and_beats_baseline(prices, result):
+    assert result.test.index[0] > prices.index[int(len(prices) * 0.7)]
+    assert result.metrics[result.name]["MAE ($)"] < result.metrics[model.BASELINE]["MAE ($)"]
+
+
+def test_estimate_can_exceed_training_range(prices, result):
+    previous = prices.iloc[-1] * 10
+    estimate = model.predict_price(result.model, previous, previous.to_dict())
+    assert estimate == pytest.approx(previous["GLD"], rel=0.02)
+    assert estimate > prices["GLD"].max()
+
+
+def test_forecast_uses_no_future_data(prices):
+    full = forecast.make_features(prices)
+    early = forecast.make_features(prices.iloc[:600])
+    pd.testing.assert_frame_equal(full.loc[early.index], early)
+
+
+def test_forecast_runs(prices):
+    best, scores, estimate = forecast.evaluate(prices)
+    assert best in scores.index and estimate > 0

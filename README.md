@@ -1,27 +1,57 @@
+# Gold Price Estimation (GLD)
 
-### 📄 Long Description (for README.md)
-```markdown
-# Gold Price Prediction
+Estimates the price of **GLD** (SPDR Gold Shares ETF, USD per share) from same-day moves in
+the S&P 500, oil (USO), silver (SLV) and EUR/USD.
 
-A machine learning project that predicts gold prices based on historical market data including financial indicators and commodity prices.
+Includes an interactive **Streamlit web app** (`app.py`), CLI scripts, walk-forward validation, and `pytest` unit tests.
 
-## 🎯 Objective
-Gold is a critical financial asset. This project builds predictive models to forecast gold price trends, useful for investors and financial analysts.
-
-## 🚀 Features
-- 📉 **Price Forecasting** — Predict future gold prices using ML regression models
-- 📊 **Exploratory Data Analysis (EDA)** — Visualize gold price trends and correlations
-- 🔗 **Feature Engineering** — Use financial indicators (S&P 500, silver price, oil price, etc.) as features
-- 📈 **Model Comparison** — Compare performance of multiple ML models
-
-## 🛠️ Tech Stack
-- **Language**: Python
-- **Libraries**: Pandas, NumPy, Scikit-learn, Matplotlib, Seaborn
-- **Notebook**: Jupyter Notebook
-
-## 📁 Getting Started
+## Run Locally
 ```bash
-git clone https://github.com/Rajeev-72/Gold_price_prediction.git
-cd Gold_price_prediction
 pip install -r requirements.txt
-jupyter notebook
+streamlit run app.py    # Interactive web app
+```
+
+Or run the CLI scripts directly:
+```bash
+python update_data.py   # optional: latest prices from Yahoo Finance
+python train.py
+python forecast.py
+python predict.py --spx 2725 --uso 14.4 --slv 15.5 --eurusd 1.18
+pytest -v
+```
+
+## Method
+- Predicts the daily **return**, then applies it to the previous close (allowing estimates beyond the training range).
+- Compares Linear Regression, Random Forest and Gradient Boosting against a no-change baseline.
+- Selects the model by walk-forward validation (`TimeSeriesSplit`); tests on the newest 20% of days (never shuffled).
+
+## Results (tested April 2016 to May 2018)
+| Model | MAE ($) | R2 (returns) | Direction accuracy |
+|---|---|---|---|
+| Baseline (no change) | 0.73 | 0.00 | n/a |
+| **Linear Regression (selected)** | **0.41** | **0.67** | **82%** |
+| Random Forest | 0.42 | 0.63 | 82% |
+| Gradient Boosting | 0.41 | 0.67 | 83% |
+
+## Next-day forecast
+`forecast.py` uses returns known today to forecast the next GLD close. On the 2008–2018 data it
+did **not** beat the baseline:
+
+| Model | MAE ($) | Direction accuracy |
+|---|---|---|
+| Baseline (no change) | 0.73 | n/a |
+| Ridge Regression (selected) | 0.74 | 49% |
+| Random Forest | 0.74 | 47% |
+
+Daily gold moves are very hard to predict from past prices alone.
+
+## Data
+`data/gld_2008_2018.csv`, 2,290 days, from
+<https://github.com/rep021/Gold-Prices-Prediction>.
+
+## Deploy
+Push this repo to GitHub and connect `app.py` on [Streamlit Community Cloud](https://share.streamlit.io).
+
+## Limitations
+The included data ends in 2018 and has some suspicious one-day jumps. `update_data.py` (or the sidebar button in `app.py`)
+downloads newer data, and scores will then differ from those above. Not financial advice.

@@ -1,0 +1,5 @@
+,MAE ($),Direction accuracy
+Baseline (no change),0.7269,
+Always says up,,0.5133
+Ridge Regression,0.7358,0.4867
+Random Forest,0.7399,0.469

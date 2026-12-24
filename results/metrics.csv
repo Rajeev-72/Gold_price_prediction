@@ -1,0 +1,5 @@
+,MAE ($),RMSE ($),R2 (returns),Direction accuracy
+Baseline (no change),0.7309,0.9888,-0.0002,
+Linear Regression,0.4057,0.5664,0.6684,0.8202
+Random Forest,0.4249,0.5998,0.6289,0.8224
+Gradient Boosting,0.4085,0.566,0.6698,0.8289
