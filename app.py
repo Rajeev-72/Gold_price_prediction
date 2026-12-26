@@ -152,11 +152,12 @@ with tab_est:
             duty_pct = t1.number_input("Import duty (%)", min_value=0.0, max_value=30.0, value=15.0, step=0.5, help="India BCD (10%) + AIDC (5%) = 15%.")
             gst_pct = t2.number_input("GST (%)", min_value=0.0, max_value=18.0, value=3.0, step=0.5)
             landed_24k = spot_10g * (1 + duty_pct / 100.0) * (1 + gst_pct / 100.0)
-            i1, i2, i3, i4 = st.columns(4)
-            i1.metric("Raw Spot (24K)", f"₹{spot_10g:,.0f}", help="Before import duty & GST")
-            i2.metric("24K (99.9%) Est.", f"₹{landed_24k:,.0f}")
-            i3.metric("22K (91.6%) Est.", f"₹{landed_24k * 0.916:,.0f}")
-            i4.metric("18K (75.0%) Est.", f"₹{landed_24k * 0.750:,.0f}")
+            r1_c1, r1_c2 = st.columns(2)
+            r1_c1.metric("Raw Spot (24K)", f"₹{spot_10g:,.0f}", help="Before import duty & GST")
+            r1_c2.metric("24K (99.9%) Est.", f"₹{landed_24k:,.0f}")
+            r2_c1, r2_c2 = st.columns(2)
+            r2_c1.metric("22K (91.6%) Est.", f"₹{landed_24k * 0.916:,.0f}")
+            r2_c2.metric("18K (75.0%) Est.", f"₹{landed_24k * 0.750:,.0f}")
             st.caption(
                 f"From gold futures **${live['gold_oz']:,.1f}/oz** × **₹{live['usd_inr']:.2f}/USD**. "
                 "Local jeweller quotes may differ slightly due to city bullion spreads and making charges."
