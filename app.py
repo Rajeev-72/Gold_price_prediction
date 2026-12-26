@@ -2,11 +2,18 @@
 
 Run locally:  streamlit run app.py
 """
+import importlib
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
 from gold import data, forecast, model
+
+# Streamlit Cloud can keep stale submodules in sys.modules during hot-reload after a git push.
+if not hasattr(data, "fetch_live_quotes"):
+    data = importlib.reload(data)
+if not hasattr(forecast, "forecast_horizon"):
+    forecast = importlib.reload(forecast)
 
 st.set_page_config(
     page_title="Gold Price Estimation & Forecast (GLD)",
