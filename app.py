@@ -85,8 +85,9 @@ with tab_est:
     st.subheader("Same-day GLD price estimate (with live market mode)")
     col_btn, col_note = st.columns([1, 3])
     with col_btn:
-        if st.button("⚡ Load live quotes", use_container_width=True):
+        if st.button("⚡ Load / refresh live quotes", use_container_width=True):
             try:
+                load_live_quotes.clear()
                 live = load_live_quotes()
                 st.session_state["live_quotes"] = live
             except Exception as exc:
@@ -94,7 +95,12 @@ with tab_est:
     live = st.session_state.get("live_quotes")
     if live:
         with col_note:
-            st.success(f"Loaded latest Yahoo Finance quotes ({live['fetched_at']}).")
+            market_msg = (
+                "US markets are open (showing intraday quotes)."
+                if live.get("market_open")
+                else "US markets are currently closed — showing the latest available close."
+            )
+            st.success(f"Quotes fetched at {live['fetched_at']}. {market_msg}")
 
     def_vals = live["prices"] if live else last
     st.write(
@@ -127,7 +133,8 @@ with tab_est:
     if live:
         actual_live = live["prices"]["GLD"]
         err = estimate - actual_live
-        m3.metric("Actual Live GLD", f"${actual_live:.2f}", f"Est. error {err:+.2f}")
+        err_pct = (err / actual_live) * 100
+        m3.metric("Actual Live GLD", f"${actual_live:.2f}", f"Error {err:+.2f} ({err_pct:+.2f}%)")
     else:
         m3.metric("Selected Model", result.name)
 

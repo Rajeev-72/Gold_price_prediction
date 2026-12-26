@@ -66,6 +66,15 @@ def test_estimate_inr_per_10g():
         data.estimate_inr_per_10g(-10, 84.0)
 
 
+def test_us_market_hours_check():
+    from datetime import datetime, timezone
+
+    # Wednesday 15:00 UTC = 10:00 EST (open)
+    assert data.is_us_market_open(datetime(2026, 1, 14, 15, 0, tzinfo=timezone.utc)) is True
+    # Saturday 15:00 UTC (closed)
+    assert data.is_us_market_open(datetime(2026, 1, 17, 15, 0, tzinfo=timezone.utc)) is False
+
+
 def test_multi_horizon_forecast_bands(prices):
     mh = forecast.forecast_horizon(prices, horizons=(1, 5, 10))
     assert list(mh.summary["Days"]) == [1, 5, 10]

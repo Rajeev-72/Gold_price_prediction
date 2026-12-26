@@ -57,6 +57,17 @@ def estimate_inr_per_10g(gold_usd_per_oz: float, usd_inr: float) -> float:
     return float((gold_usd_per_oz / GRAMS_PER_TROY_OUNCE) * 10.0 * usd_inr)
 
 
+def is_us_market_open(now_utc: datetime | None = None) -> bool:
+    """Approximate regular US equity market hours (Mon-Fri 09:30-16:00 America/New_York)."""
+    from zoneinfo import ZoneInfo
+
+    now_et = (now_utc or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    if now_et.weekday() >= 5:
+        return False
+    minutes = now_et.hour * 60 + now_et.minute
+    return (9 * 60 + 30) <= minutes < (16 * 60)
+
+
 def fetch_live_quotes() -> dict:
     """Fetch the latest available market quotes (intraday if open, else latest close)."""
     import yfinance as yf
@@ -84,6 +95,7 @@ def fetch_live_quotes() -> dict:
     if missing_core:
         raise RuntimeError(f"Could not fetch live quotes for: {', '.join(missing_core)}.")
 
+    now_utc = datetime.now(timezone.utc)
     usd_inr = quotes.get("USDINR")
     gold_oz = quotes.get("GOLD_OZ")
     inr_10g = estimate_inr_per_10g(gold_oz, usd_inr) if (usd_inr and gold_oz) else None
@@ -93,5 +105,6 @@ def fetch_live_quotes() -> dict:
         "gold_oz": gold_oz,
         "usd_inr": usd_inr,
         "inr_per_10g": inr_10g,
-        "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "market_open": is_us_market_open(now_utc),
+        "fetched_at": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
     }
