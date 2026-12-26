@@ -1,4 +1,5 @@
-"""Load and validate daily market data."""
+"""Load and validate daily market data, plus optional live intraday quotes."""
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -9,6 +10,7 @@ MIN_ROWS = 500
 LATEST = DATASET.parent / "latest.csv"
 # column name -> Yahoo Finance ticker
 TICKERS = {"GLD": "GLD", "SPX": "^GSPC", "USO": "USO", "SLV": "SLV", "EUR/USD": "EURUSD=X"}
+GRAMS_PER_TROY_OUNCE = 31.1034768
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
@@ -46,3 +48,50 @@ def download(start: str = "2008-01-01") -> pd.DataFrame:
     close = raw["Close"].rename(columns={t: c for c, t in TICKERS.items()})
     today = pd.Timestamp.now(tz="America/New_York").normalize().tz_localize(None)
     return clean(close[close.index < today])
+
+
+def estimate_inr_per_10g(gold_usd_per_oz: float, usd_inr: float) -> float:
+    """Convert international spot gold (USD/oz) to approximate INR per 10g (excl. duties/GST)."""
+    if gold_usd_per_oz <= 0 or usd_inr <= 0:
+        raise ValueError("gold_usd_per_oz and usd_inr must be positive")
+    return float((gold_usd_per_oz / GRAMS_PER_TROY_OUNCE) * 10.0 * usd_inr)
+
+
+def fetch_live_quotes() -> dict:
+    """Fetch the latest available market quotes (intraday if open, else latest close)."""
+    import yfinance as yf
+
+    extra = {"GOLD_OZ": "GC=F", "USDINR": "USDINR=X"}
+    all_tickers = {**TICKERS, **extra}
+    quotes = {}
+    for label, symbol in all_tickers.items():
+        try:
+            ticker = yf.Ticker(symbol)
+            price = None
+            fast = getattr(ticker, "fast_info", None)
+            if fast is not None:
+                price = fast.get("lastPrice") or fast.get("regularMarketPrice") or fast.get("previousClose")
+            if price is None or float(price) <= 0:
+                hist = ticker.history(period="5d", interval="1h")
+                if hist is not None and not hist.empty:
+                    price = float(hist["Close"].dropna().iloc[-1])
+            if price is not None and float(price) > 0:
+                quotes[label] = float(price)
+        except Exception:
+            continue
+
+    missing_core = [c for c in COLUMNS if c not in quotes]
+    if missing_core:
+        raise RuntimeError(f"Could not fetch live quotes for: {', '.join(missing_core)}.")
+
+    usd_inr = quotes.get("USDINR")
+    gold_oz = quotes.get("GOLD_OZ")
+    inr_10g = estimate_inr_per_10g(gold_oz, usd_inr) if (usd_inr and gold_oz) else None
+
+    return {
+        "prices": {c: quotes[c] for c in COLUMNS},
+        "gold_oz": gold_oz,
+        "usd_inr": usd_inr,
+        "inr_per_10g": inr_10g,
+        "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+    }

@@ -1,22 +1,23 @@
-"""Interactive Streamlit web app for the Gold Price Estimation project.
+"""Interactive Streamlit web app for Gold Price Estimation & Future Forecasting.
 
 Run locally:  streamlit run app.py
 """
-import streamlit as st
+import matplotlib.pyplot as plt
 import pandas as pd
+import streamlit as st
 
 from gold import data, forecast, model
 
 st.set_page_config(
-    page_title="Gold Price Estimation (GLD)",
+    page_title="Gold Price Estimation & Forecast (GLD)",
     page_icon="🥇",
     layout="wide",
 )
 
-st.title("🥇 Gold Price Estimation (GLD)")
+st.title("🥇 Gold Price Estimation & Future Forecast (GLD)")
 st.caption(
-    "Estimates the SPDR Gold Shares ETF (GLD, USD per share) from daily returns in "
-    "S&P 500, oil (USO), silver (SLV), and EUR/USD. Not financial advice."
+    "Live cross-market GLD estimation (S&P 500, oil, silver, EUR/USD) and direct "
+    "multi-horizon future forecasts (1 day to 1 month) with honest baseline checks. Not financial advice."
 )
 
 
@@ -25,16 +26,21 @@ def load_prices(refresh_token: int = 0) -> pd.DataFrame:
     return data.load()
 
 
-@st.cache_resource(show_spinner="Training and validating models...")
+@st.cache_data(ttl=300, show_spinner="Fetching live market quotes...")
+def load_live_quotes() -> dict:
+    return data.fetch_live_quotes()
+
+
+@st.cache_resource(show_spinner="Training and validating estimator models...")
 def train_estimator(last_date: str, row_count: int):
     prices = data.load()
     return model.train(prices)
 
 
-@st.cache_resource(show_spinner="Evaluating next-day forecast...")
-def run_forecast(last_date: str, row_count: int):
+@st.cache_resource(show_spinner="Evaluating multi-horizon future forecasts...")
+def run_multi_forecast(last_date: str, row_count: int):
     prices = data.load()
-    return forecast.evaluate(prices)
+    return forecast.forecast_horizon(prices)
 
 
 with st.sidebar:
@@ -62,8 +68,8 @@ with st.sidebar:
 
     st.divider()
     st.caption(
-        "Models predict daily **returns** (not raw price levels), validated with "
-        "walk-forward TimeSeriesSplit and tested on the newest 20% of days."
+        "Models predict daily/multi-day **returns** (not raw price levels), validated with "
+        "walk-forward TimeSeriesSplit (with target gaps) and tested on the newest 20% of days."
     )
 
 last_date = prices.index[-1].strftime("%Y-%m-%d")
@@ -71,30 +77,44 @@ row_count = len(prices)
 result = train_estimator(last_date, row_count)
 last = prices.iloc[-1]
 
-tab_est, tab_perf, tab_fc = st.tabs(
-    ["Estimate GLD Price", "Model Comparison", "Next-Day Forecast"]
+tab_est, tab_fc, tab_perf = st.tabs(
+    ["Live Estimate", "Future Forecast", "Model Comparison"]
 )
 
 with tab_est:
-    st.subheader("Same-day GLD price estimate")
+    st.subheader("Same-day GLD price estimate (with live market mode)")
+    col_btn, col_note = st.columns([1, 3])
+    with col_btn:
+        if st.button("⚡ Load live quotes", use_container_width=True):
+            try:
+                live = load_live_quotes()
+                st.session_state["live_quotes"] = live
+            except Exception as exc:
+                st.error(f"Live quotes unavailable: {exc}")
+    live = st.session_state.get("live_quotes")
+    if live:
+        with col_note:
+            st.success(f"Loaded latest Yahoo Finance quotes ({live['fetched_at']}).")
+
+    def_vals = live["prices"] if live else last
     st.write(
-        f"Enter current market values relative to the last date in the dataset "
+        f"Measured relative to the last completed trading day in the dataset "
         f"(**{prices.index[-1]:%d %b %Y}** — previous GLD close: **${last['GLD']:.2f}**)."
     )
 
     c1, c2 = st.columns(2)
     with c1:
-        spx = st.number_input("S&P 500 (SPX)", min_value=0.01, value=float(round(last["SPX"], 2)), step=1.0, format="%.2f")
-        uso = st.number_input("Oil ETF (USO)", min_value=0.01, value=float(round(last["USO"], 2)), step=0.1, format="%.2f")
+        spx = st.number_input("S&P 500 (SPX)", min_value=0.01, value=float(round(def_vals["SPX"], 2)), step=1.0, format="%.2f")
+        uso = st.number_input("Oil ETF (USO)", min_value=0.01, value=float(round(def_vals["USO"], 2)), step=0.1, format="%.2f")
     with c2:
-        slv = st.number_input("Silver ETF (SLV)", min_value=0.01, value=float(round(last["SLV"], 2)), step=0.1, format="%.2f")
-        eurusd = st.number_input("EUR/USD", min_value=0.0001, value=float(round(last["EUR/USD"], 4)), step=0.001, format="%.4f")
+        slv = st.number_input("Silver ETF (SLV)", min_value=0.01, value=float(round(def_vals["SLV"], 2)), step=0.1, format="%.2f")
+        eurusd = st.number_input("EUR/USD", min_value=0.0001, value=float(round(def_vals["EUR/USD"], 4)), step=0.001, format="%.4f")
 
     current = {"SPX": spx, "USO": uso, "SLV": slv, "EUR/USD": eurusd}
     if any(abs(current[f] / last[f] - 1) > 0.05 for f in current):
         st.warning(
-            "One or more values differ by more than 5% from the last day in the dataset. "
-            "Estimates are designed for small daily moves and may be less reliable."
+            "One or more values differ by more than 5% from the last day in your dataset. "
+            "Click **Fetch latest Yahoo Finance data** in the sidebar first for accurate same-day estimates."
         )
 
     estimate = model.predict_price(result.model, last, current)
@@ -104,14 +124,67 @@ with tab_est:
     m1, m2, m3 = st.columns(3)
     m1.metric("Previous GLD Close", f"${last['GLD']:.2f}")
     m2.metric("Estimated GLD Price", f"${estimate:.2f}", f"{delta:+.2f} ({delta_pct:+.2f}%)")
-    m3.metric("Selected Model", result.name)
+    if live:
+        actual_live = live["prices"]["GLD"]
+        err = estimate - actual_live
+        m3.metric("Actual Live GLD", f"${actual_live:.2f}", f"Est. error {err:+.2f}")
+    else:
+        m3.metric("Selected Model", result.name)
 
-    st.caption(
-        "Tip: Click **Fetch latest Yahoo Finance data** in the sidebar to use current market closing prices."
-    )
+    if live and live.get("inr_per_10g"):
+        st.info(
+            f"**India spot reference:** ~**₹{live['inr_per_10g']:,.0f} / 10g** "
+            f"(from gold futures ${live['gold_oz']:,.1f}/oz × ₹{live['usd_inr']:.2f}/USD, before import duty & GST)."
+        )
+
+with tab_fc:
+    st.subheader("Future GLD forecast (1 day to 1 month)")
+    mh = run_multi_forecast(last_date, row_count)
+    summary = mh.summary
+
+    cols = st.columns(len(summary))
+    for col, (_, row) in zip(cols, summary.iterrows()):
+        col.metric(
+            row["Horizon"],
+            f"${row['Expected ($)']:.2f}",
+            f"{row['Change (%)']:+.2f}%",
+        )
+        col.caption(f"80% range: ${row['Low 80% ($)']:.2f} – ${row['High 80% ($)']:.2f}")
+
+    st.markdown("#### Forecast trajectory with 80% uncertainty band")
+    fig, ax = plt.subplots(figsize=(10, 4.2))
+    actual_s = mh.chart["Actual GLD"].dropna()
+    fc_s = mh.chart["Expected"].dropna()
+    low_s = mh.chart["Low (10th pct)"].dropna()
+    high_s = mh.chart["High (90th pct)"].dropna()
+    ax.plot(actual_s.index, actual_s.values, label="Recent actual GLD", color="#1b5e43", linewidth=2)
+    ax.plot(fc_s.index, fc_s.values, label="Expected forecast", color="#d97706", marker="o", linewidth=2)
+    ax.fill_between(low_s.index, low_s.values, high_s.values, color="#f59e0b", alpha=0.22, label="80% uncertainty range")
+    ax.axvline(mh.last_date, color="#6b7280", linestyle="--", linewidth=1)
+    ax.set_ylabel("GLD (USD per share)")
+    ax.grid(alpha=0.25)
+    ax.legend(loc="best")
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+    st.markdown("#### Hold-out validation per horizon")
+    st.dataframe(summary, use_container_width=True, hide_index=True)
+
+    none_beat = not summary["Beats baseline"].any()
+    if none_beat:
+        st.warning(
+            "Honesty check: on this dataset, none of the horizons beat the simple no-change baseline MAE. "
+            "Gold prices follow a near-random walk over short horizons — treat these bands as educational estimates, not financial advice."
+        )
+    else:
+        st.info(
+            "Horizons marked **True** under *Beats baseline* outperformed the no-change baseline on the newest 20% hold-out period. "
+            "Past performance does not guarantee future returns."
+        )
 
 with tab_perf:
-    st.subheader("Walk-forward model evaluation")
+    st.subheader("Walk-forward model evaluation (same-day estimator)")
     st.write(
         f"Tested on the newest 20% of days "
         f"(**{result.test.index[0]:%Y-%m-%d}** to **{result.test.index[-1]:%Y-%m-%d}**). "
@@ -128,22 +201,3 @@ with tab_perf:
     with col_right:
         st.markdown("#### Feature importance (permutation)")
         st.bar_chart(result.importance.sort_values())
-
-with tab_fc:
-    st.subheader("Next-day GLD close forecast")
-    best_fc, fc_scores, fc_estimate = run_forecast(last_date, row_count)
-    fc_delta = fc_estimate - float(last["GLD"])
-    fc_pct = (fc_delta / float(last["GLD"])) * 100
-
-    f1, f2, f3 = st.columns(3)
-    f1.metric("Last GLD Close", f"${last['GLD']:.2f}")
-    f2.metric("Next-Day Forecast", f"${fc_estimate:.2f}", f"{fc_delta:+.2f} ({fc_pct:+.2f}%)")
-    f3.metric("Selected Forecast Model", best_fc)
-
-    st.dataframe(fc_scores.round(4), use_container_width=True)
-
-    if fc_scores.loc[best_fc, "MAE ($)"] >= fc_scores.loc[forecast.BASELINE, "MAE ($)"]:
-        st.warning(
-            "On this dataset the next-day forecast does **not** beat the simple no-change baseline. "
-            "Daily gold moves are very hard to predict from past prices alone — treat this as educational only."
-        )

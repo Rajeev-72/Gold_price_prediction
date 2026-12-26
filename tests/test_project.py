@@ -57,3 +57,20 @@ def test_forecast_uses_no_future_data(prices):
 def test_forecast_runs(prices):
     best, scores, estimate = forecast.evaluate(prices)
     assert best in scores.index and estimate > 0
+
+
+def test_estimate_inr_per_10g():
+    inr = data.estimate_inr_per_10g(2000.0, 84.0)
+    assert inr == pytest.approx((2000.0 / 31.1034768) * 10.0 * 84.0, rel=1e-6)
+    with pytest.raises(ValueError):
+        data.estimate_inr_per_10g(-10, 84.0)
+
+
+def test_multi_horizon_forecast_bands(prices):
+    mh = forecast.forecast_horizon(prices, horizons=(1, 5, 10))
+    assert list(mh.summary["Days"]) == [1, 5, 10]
+    for _, row in mh.summary.iterrows():
+        assert row["Low 80% ($)"] <= row["Expected ($)"] <= row["High 80% ($)"]
+        assert row["Expected ($)"] > 0
+        assert row["Baseline MAE ($)"] > 0
+    assert len(mh.chart) >= 60

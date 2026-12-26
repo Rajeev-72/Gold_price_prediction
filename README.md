@@ -1,9 +1,12 @@
-# Gold Price Estimation (GLD)
+# Gold Price Estimation & Future Forecast (GLD)
 
-Estimates the price of **GLD** (SPDR Gold Shares ETF, USD per share) from same-day moves in
-the S&P 500, oil (USO), silver (SLV) and EUR/USD.
+[![CI](https://github.com/Rajeev-72/Gold_price_prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajeev-72/Gold_price_prediction/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Includes an interactive **Streamlit web app** (`app.py`), CLI scripts, walk-forward validation, and `pytest` unit tests.
+Estimates **GLD** (SPDR Gold Shares ETF, USD per share) from same-day moves in
+the S&P 500, oil (USO), silver (SLV) and EUR/USD, and forecasts **future trading days (1 day, 1 week, 2 weeks, 1 month)** with empirical 80% uncertainty bands.
+
+Includes an interactive **Streamlit web app** (`app.py`) with **Live Market Quotes** (plus an approximate India ₹/10g reference from `GC=F` & `USDINR=X`), CLI scripts, walk-forward validation, GitHub Actions CI, and `pytest` unit tests.
 
 ## Run Locally
 ```bash
