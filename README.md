@@ -1,6 +1,7 @@
 # Gold Price Estimation & Future Forecast (GLD)
 
 [![CI](https://github.com/Rajeev-72/Gold_price_prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/Rajeev-72/Gold_price_prediction/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat&logo=streamlit&logoColor=white)](https://goldpriceprediction-6zpgmuuuuut5xshs5v2hsk.streamlit.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Estimates **GLD** (SPDR Gold Shares ETF, USD per share) from same-day moves in
