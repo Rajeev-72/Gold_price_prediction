@@ -62,6 +62,8 @@ def test_forecast_runs(prices):
 def test_estimate_inr_per_10g():
     inr = data.estimate_inr_per_10g(2000.0, 84.0)
     assert inr == pytest.approx((2000.0 / 31.1034768) * 10.0 * 84.0, rel=1e-6)
+    landed = data.estimate_inr_per_10g(2000.0, 84.0, import_duty_pct=15.0, gst_pct=3.0)
+    assert landed == pytest.approx(inr * 1.15 * 1.03, rel=1e-6)
     with pytest.raises(ValueError):
         data.estimate_inr_per_10g(-10, 84.0)
 

@@ -50,11 +50,21 @@ def download(start: str = "2008-01-01") -> pd.DataFrame:
     return clean(close[close.index < today])
 
 
-def estimate_inr_per_10g(gold_usd_per_oz: float, usd_inr: float) -> float:
-    """Convert international spot gold (USD/oz) to approximate INR per 10g (excl. duties/GST)."""
+def estimate_inr_per_10g(
+    gold_usd_per_oz: float,
+    usd_inr: float,
+    import_duty_pct: float = 0.0,
+    gst_pct: float = 0.0,
+) -> float:
+    """Convert international spot gold (USD/oz) to approximate INR per 10g.
+
+    Defaults to raw international spot (0% duty, 0% GST). Pass import_duty_pct
+    and gst_pct to estimate landed Indian retail bullion price.
+    """
     if gold_usd_per_oz <= 0 or usd_inr <= 0:
         raise ValueError("gold_usd_per_oz and usd_inr must be positive")
-    return float((gold_usd_per_oz / GRAMS_PER_TROY_OUNCE) * 10.0 * usd_inr)
+    base = (gold_usd_per_oz / GRAMS_PER_TROY_OUNCE) * 10.0 * usd_inr
+    return float(base * (1 + import_duty_pct / 100.0) * (1 + gst_pct / 100.0))
 
 
 def is_us_market_open(now_utc: datetime | None = None) -> bool:
