@@ -38,6 +38,28 @@ def load(path=None) -> pd.DataFrame:
     return clean(pd.read_csv(path))
 
 
+def is_stale(path: Path, max_age_hours: float = 12.0) -> bool:
+    """Return True if file does not exist or is older than max_age_hours."""
+    if not path.exists():
+        return True
+    age_seconds = datetime.now(timezone.utc).timestamp() - path.stat().st_mtime
+    return age_seconds > max_age_hours * 3600
+
+
+def load_or_refresh(max_age_hours: float = 12.0) -> tuple[pd.DataFrame, str]:
+    """Load fresh Yahoo Finance data automatically, falling back gracefully offline."""
+    if not is_stale(LATEST, max_age_hours):
+        return load(LATEST), "data/latest.csv (Yahoo Finance)"
+    try:
+        latest = download()
+        latest.to_csv(LATEST)
+        return latest, "Yahoo Finance (auto-updated)"
+    except Exception:
+        if LATEST.exists():
+            return load(LATEST), "data/latest.csv (cached)"
+        return load(DATASET), "data/gld_2008_2018.csv (offline fallback)"
+
+
 def download(start: str = "2008-01-01") -> pd.DataFrame:
     """Fetch daily closing prices from Yahoo Finance (completed days only)."""
     import yfinance as yf
@@ -82,7 +104,7 @@ def fetch_live_quotes() -> dict:
     """Fetch the latest available market quotes (intraday if open, else latest close)."""
     import yfinance as yf
 
-    extra = {"GOLD_OZ": "GC=F", "USDINR": "USDINR=X"}
+    extra = {"GOLD_OZ": "GC=F", "USDINR": "USDINR=X", "DXY": "DX-Y.NYB", "TNX": "^TNX"}
     all_tickers = {**TICKERS, **extra}
     quotes = {}
     for label, symbol in all_tickers.items():
@@ -114,6 +136,8 @@ def fetch_live_quotes() -> dict:
         "prices": {c: quotes[c] for c in COLUMNS},
         "gold_oz": gold_oz,
         "usd_inr": usd_inr,
+        "dxy": quotes.get("DXY"),
+        "tnx": quotes.get("TNX"),
         "inr_per_10g": inr_10g,
         "market_open": is_us_market_open(now_utc),
         "fetched_at": now_utc.strftime("%Y-%m-%d %H:%M UTC"),

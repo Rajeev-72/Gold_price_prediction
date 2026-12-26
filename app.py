@@ -10,7 +10,7 @@ import streamlit as st
 from gold import data, forecast, model
 
 # Streamlit Cloud can keep stale submodules in sys.modules during hot-reload after a git push.
-if not hasattr(data, "fetch_live_quotes"):
+if not hasattr(data, "fetch_live_quotes") or not hasattr(data, "load_or_refresh"):
     data = importlib.reload(data)
 if not hasattr(forecast, "forecast_horizon"):
     forecast = importlib.reload(forecast)
@@ -28,9 +28,9 @@ st.caption(
 )
 
 
-@st.cache_data(show_spinner="Loading market data...")
-def load_prices(refresh_token: int = 0) -> pd.DataFrame:
-    return data.load()
+@st.cache_data(ttl=43200, show_spinner="Loading latest market data...")
+def load_prices(refresh_token: int = 0) -> tuple[pd.DataFrame, str]:
+    return data.load_or_refresh(max_age_hours=12.0)
 
 
 @st.cache_data(ttl=300, show_spinner="Fetching live market quotes...")
@@ -53,8 +53,7 @@ def run_multi_forecast(last_date: str, row_count: int):
 with st.sidebar:
     st.header("Data Source")
     refresh_token = st.session_state.get("refresh_token", 0)
-    prices = load_prices(refresh_token)
-    source_name = "data/latest.csv (Yahoo Finance)" if data.LATEST.exists() else "data/gld_2008_2018.csv (included)"
+    prices, source_name = load_prices(refresh_token)
     st.info(
         f"**Source:** {source_name}\n\n"
         f"**Range:** {prices.index[0]:%Y-%m-%d} to {prices.index[-1]:%Y-%m-%d}\n\n"
@@ -90,13 +89,20 @@ tab_est, tab_fc, tab_perf = st.tabs(
 
 with tab_est:
     st.subheader("Same-day GLD price estimate (with live market mode)")
+    # Auto-load live quotes once per session so visitors see current prices immediately.
+    if "live_quotes" not in st.session_state and "live_quotes_failed" not in st.session_state:
+        try:
+            st.session_state["live_quotes"] = load_live_quotes()
+        except Exception as exc:
+            st.session_state["live_quotes_failed"] = str(exc)
+
     col_btn, col_note = st.columns([1, 3])
     with col_btn:
-        if st.button("⚡ Load / refresh live quotes", use_container_width=True):
+        if st.button("⚡ Refresh live quotes", use_container_width=True):
             try:
                 load_live_quotes.clear()
-                live = load_live_quotes()
-                st.session_state["live_quotes"] = live
+                st.session_state["live_quotes"] = load_live_quotes()
+                st.session_state.pop("live_quotes_failed", None)
             except Exception as exc:
                 st.error(f"Live quotes unavailable: {exc}")
     live = st.session_state.get("live_quotes")
@@ -108,6 +114,9 @@ with tab_est:
                 else "US markets are currently closed — showing the latest available close."
             )
             st.success(f"Quotes fetched at {live['fetched_at']}. {market_msg}")
+    elif st.session_state.get("live_quotes_failed"):
+        with col_note:
+            st.warning(f"Could not auto-load live quotes ({st.session_state['live_quotes_failed']}). Showing last close.")
 
     def_vals = live["prices"] if live else last
     st.write(
@@ -162,6 +171,13 @@ with tab_est:
                 f"From gold futures **${live['gold_oz']:,.1f}/oz** × **₹{live['usd_inr']:.2f}/USD**. "
                 "Local jeweller quotes may differ slightly due to city bullion spreads and making charges."
             )
+    if live and (live.get("dxy") or live.get("tnx")):
+        macro_parts = []
+        if live.get("dxy"):
+            macro_parts.append(f"**US Dollar Index (DXY):** {live['dxy']:.2f}")
+        if live.get("tnx"):
+            macro_parts.append(f"**10Y US Treasury Yield:** {live['tnx']:.2f}%")
+        st.caption("Key macro context (typically inverse to gold): " + " · ".join(macro_parts))
 
 with tab_fc:
     st.subheader("Future GLD forecast (1 day to 1 month)")

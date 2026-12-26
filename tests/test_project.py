@@ -77,6 +77,60 @@ def test_us_market_hours_check():
     assert data.is_us_market_open(datetime(2026, 1, 17, 15, 0, tzinfo=timezone.utc)) is False
 
 
+def test_fetch_live_quotes_mocked(monkeypatch):
+    import sys
+    import types
+
+    quotes = {
+        "GLD": 332.4, "^GSPC": 7430.9, "USO": 136.0, "SLV": 38.3,
+        "EURUSD=X": 1.07, "GC=F": 3646.7, "USDINR=X": 92.93,
+        "DX-Y.NYB": 103.5, "^TNX": 4.25,
+    }
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            self.fast_info = {"lastPrice": quotes[symbol]}
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=FakeTicker))
+    res = data.fetch_live_quotes()
+    assert res["prices"]["GLD"] == pytest.approx(332.4)
+    assert res["dxy"] == pytest.approx(103.5)
+    assert res["tnx"] == pytest.approx(4.25)
+    assert res["inr_per_10g"] > 0
+    assert isinstance(res["market_open"], bool)
+
+
+def test_fetch_live_quotes_missing_core_raises(monkeypatch):
+    import sys
+    import types
+
+    class FailingTicker:
+        def __init__(self, _symbol):
+            self.fast_info = {}
+
+        def history(self, **_kwargs):
+            return pd.DataFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=FailingTicker))
+    with pytest.raises(RuntimeError, match="Could not fetch live quotes"):
+        data.fetch_live_quotes()
+
+
+def test_load_or_refresh_offline_fallback(monkeypatch, tmp_path, prices):
+    monkeypatch.setattr(data, "LATEST", tmp_path / "missing_latest.csv")
+    csv_path = tmp_path / "fallback.csv"
+    prices.to_csv(csv_path)
+    monkeypatch.setattr(data, "DATASET", csv_path)
+
+    def boom():
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(data, "download", boom)
+    df, source = data.load_or_refresh(max_age_hours=12.0)
+    assert len(df) == len(prices)
+    assert "fallback" in source
+
+
 def test_multi_horizon_forecast_bands(prices):
     mh = forecast.forecast_horizon(prices, horizons=(1, 5, 10))
     assert list(mh.summary["Days"]) == [1, 5, 10]
